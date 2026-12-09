@@ -24,6 +24,20 @@ def reconcile_client_item(
         # Enforce company_id boundary
         payload["company_id"] = company_id
 
+        # Normalize action aliases sent by mobile clients / offline queues.
+        action = (action or "").strip().upper()
+        action = {
+            "CREATE": "INSERT",
+            "UPSERT": "UPDATE",
+            "PATCH": "UPDATE",
+        }.get(action, action)
+
+        if action not in ("INSERT", "UPDATE", "DELETE"):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported sync action '{action}' for table '{table_name}'."
+            )
+
         if table_name == "projects":
             client_uuid = payload.get("client_uuid")
             existing_project = None

@@ -6,8 +6,10 @@ from dotenv import load_dotenv
 ROOT_DIR = Path(__file__).resolve().parents[3]
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-load_dotenv(ROOT_DIR / ".env", override=True)
+# Load backend-local overrides first, then the canonical repo-root .env last
+# so the root file wins when both exist.
 load_dotenv(BACKEND_DIR / ".env", override=True)
+load_dotenv(ROOT_DIR / ".env", override=True)
 
 
 class Settings(BaseSettings):
@@ -35,11 +37,11 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ""
     gemini_api_key: str = ""
-    gemini_default_model: str = "gemini-1.5-flash"
+    gemini_default_model: str = "gemini-2.5-flash"
     groq_api_key: str = ""
-    groq_default_model: str = "llama-3.3-70b-versatile"
+    groq_default_model: str = "openai/gpt-oss-120b"
     openrouter_api_key: str = ""
-    openrouter_default_model: str = "google/gemini-flash-1.5"
+    openrouter_default_model: str = "nvidia/nemotron-3.5-lightning:free"
     huggingface_api_key: str = ""
     huggingfacehub_api_token: str = ""
     llm_default_model: str = "gpt-4o-mini"

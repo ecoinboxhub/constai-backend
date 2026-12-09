@@ -172,25 +172,30 @@ def _load_model(name: str) -> Any:
     meta = _meta_path(name)
     now = datetime.now(UTC).timestamp()
 
-    if name in _MODELS:
-        last = _LOAD_TIMES.get(name, 0)
-        if path.stat().st_mtime <= last:
-            return _MODELS[name]
-
     if not path.exists():
+        if name in _MODELS and _MODELS[name] is None:
+            return None
         logger.warning(f"Model file not found: {path}, trying DB restore...")
-        if _restore_model_from_db(name):
-            # retry after restore
-            if path.exists():
-                logger.info(f"Model '{name}' restored from DB, loading...")
-            else:
-                _MODELS[name] = None
-                _META_CACHE[name] = {}
-                return None
+        restored = False
+        try:
+            restored = bool(_restore_model_from_db(name))
+        except Exception as exc:
+            logger.warning(f"DB restore unavailable for {name}: {exc}")
+        if restored and path.exists():
+            logger.info(f"Model '{name}' restored from DB, loading...")
         else:
             _MODELS[name] = None
             _META_CACHE[name] = {}
             return None
+
+    if name in _MODELS:
+        last = _LOAD_TIMES.get(name, 0)
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            mtime = now + 1
+        if mtime <= last:
+            return _MODELS[name]
 
     try:
         model = joblib.load(path)

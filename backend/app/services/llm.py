@@ -17,6 +17,14 @@ class AIServiceError(Exception):
         self.details = details
 
 
+class NonRetryableAIError(AIServiceError):
+    """Raised for client-side failures (auth, billing, unknown model) that retrying cannot fix."""
+
+
+# Status codes where retrying the same request is pointless.
+NON_RETRYABLE_STATUS = {400, 401, 402, 403, 404}
+
+
 def with_retry(retries: int = 2, delay: float = 1.0):
     def decorator(func: Callable):
         @functools.wraps(func)
@@ -25,6 +33,8 @@ def with_retry(retries: int = 2, delay: float = 1.0):
             for i in range(retries + 1):
                 try:
                     return await func(*args, **kwargs)
+                except NonRetryableAIError:
+                    raise
                 except Exception as e:
                     last_exc = e
                     if i < retries:
@@ -40,7 +50,13 @@ async def _http_post(url: str, json_data: dict, headers: dict, timeout: float = 
     async with httpx.AsyncClient(timeout=timeout, verify=True) as client:
         response = await client.post(url, json=json_data, headers=headers)
         if response.status_code != 200:
-            logger.error(f"HTTP {response.status_code}: {response.text[:500]}")
+            body = response.text[:500]
+            logger.error(f"HTTP {response.status_code}: {body}")
+            if response.status_code in NON_RETRYABLE_STATUS:
+                raise NonRetryableAIError(
+                    f"HTTP {response.status_code} from provider",
+                    details=body
+                )
             response.raise_for_status()
         return response.json()
 
@@ -136,10 +152,13 @@ async def ask_ai(prompt: str) -> str:
     health = await get_ai_health()
     providers = []
 
-    if health["gemini"]:
-        providers.append(("Gemini", ask_gemini))
+    # Ordered by reliability. Groq first: it is confirmed working and has no
+    # per-token billing block. Gemini/OpenRouter follow as fallbacks (Gemini is
+    # currently credit-depleted, OpenRouter is free-tier rate limited).
     if health["groq"]:
         providers.append(("Groq", ask_groq))
+    if health["gemini"]:
+        providers.append(("Gemini", ask_gemini))
     if health["openrouter"]:
         providers.append(("OpenRouter", ask_openrouter))
 

@@ -38,6 +38,12 @@ def reconcile(item: ReconcileItem, token: dict = Depends(decode_token)):
             payload=item.payload
         )
 
+        if not isinstance(result, dict):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Sync produced no result for action '{item.action}' on table '{item.table_name}'."
+            )
+
         audit_entry = AuditLog(
             user_id=str(user_id),
             endpoint="/api/v1/sync/reconcile",
