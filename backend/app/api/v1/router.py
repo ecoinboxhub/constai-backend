@@ -37,6 +37,9 @@ def build_api_router() -> APIRouter:
 	from app.modules.workforce.router import router as workforce_router
 	api_router.include_router(workforce_router, prefix="/workforce", tags=["workforce"])
 
+	from app.modules.equipment.router import router as equipment_router
+	api_router.include_router(equipment_router, prefix="/equipment", tags=["equipment"])
+
 	from app.modules.sync.router import router as sync_router
 	api_router.include_router(sync_router, prefix="/sync", tags=["sync"])
 
