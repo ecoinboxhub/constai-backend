@@ -87,6 +87,26 @@ async def ask_gemini(prompt: str) -> str:
     raise AIServiceError("Gemini returned empty response.")
 
 
+GROQ_FALLBACK_MODEL = "openai/gpt-oss-120b"
+OPENROUTER_FALLBACK_MODEL = "nvidia/nemotron-3.5-lightning:free"
+
+
+def _is_model_not_found_error(exc: Exception) -> bool:
+    text = (str(getattr(exc, "details", "") or "") + " " + str(exc)).lower()
+    return (
+        "model_not_found" in text
+        or "model not found" in text
+        or ("does not exist" in text and "model" in text)
+        or ("invalid_request_error" in text and "model" in text)
+    )
+
+
+def _is_openrouter_credit_error(exc: Exception) -> bool:
+    msg = str(exc)
+    detail = str(getattr(exc, "details", "") or "").lower()
+    return "HTTP 402" in msg or "insufficient credits" in detail or "unavailable for free" in detail
+
+
 @ai_cache(expire=86400)
 @with_retry(retries=1)
 async def ask_groq(prompt: str) -> str:
@@ -99,8 +119,9 @@ async def ask_groq(prompt: str) -> str:
         "Content-Type": "application/json",
         "User-Agent": settings.user_agent
     }
+    requested_model = (settings.groq_default_model or "").strip() or GROQ_FALLBACK_MODEL
     payload = {
-        "model": settings.groq_default_model,
+        "model": requested_model,
         "messages": [
             {"role": "system", "content": "You are a specialized construction assistant for ConstAI Nigeria."},
             {"role": "user", "content": prompt}
@@ -109,10 +130,22 @@ async def ask_groq(prompt: str) -> str:
         "temperature": 0.7,
     }
 
-    result = await _http_post(url, payload, headers)
+    used_model = requested_model
+    try:
+        result = await _http_post(url, payload, headers)
+    except NonRetryableAIError as e:
+        if requested_model != GROQ_FALLBACK_MODEL and _is_model_not_found_error(e):
+            logger.warning(
+                f"Groq model '{requested_model}' unavailable; falling back to '{GROQ_FALLBACK_MODEL}'."
+            )
+            payload["model"] = GROQ_FALLBACK_MODEL
+            used_model = GROQ_FALLBACK_MODEL
+            result = await _http_post(url, payload, headers)
+        else:
+            raise
     text = result.get("choices", [{}])[0].get("message", {}).get("content", "")
     usage = result.get("usage", {})
-    token_tracker.track(settings.groq_default_model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
+    token_tracker.track(used_model, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0))
     return text
 
 
@@ -129,13 +162,24 @@ async def ask_openrouter(prompt: str) -> str:
         "HTTP-Referer": "https://constai.nigeria",
         "X-Title": "ConstAI Nigeria",
     }
+    requested_model = (settings.openrouter_default_model or "").strip() or OPENROUTER_FALLBACK_MODEL
     payload = {
-        "model": settings.openrouter_default_model,
+        "model": requested_model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": 2048,
     }
 
-    result = await _http_post(url, payload, headers, timeout=40.0)
+    try:
+        result = await _http_post(url, payload, headers, timeout=40.0)
+    except NonRetryableAIError as e:
+        if requested_model != OPENROUTER_FALLBACK_MODEL and _is_openrouter_credit_error(e):
+            logger.warning(
+                f"OpenRouter model '{requested_model}' unavailable on this account; falling back to '{OPENROUTER_FALLBACK_MODEL}'."
+            )
+            payload["model"] = OPENROUTER_FALLBACK_MODEL
+            result = await _http_post(url, payload, headers, timeout=40.0)
+        else:
+            raise
     text = result.get("choices", [{}])[0].get("message", {}).get("content", "")
     return text
 
