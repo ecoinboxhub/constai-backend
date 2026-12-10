@@ -24,7 +24,7 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - run: pip install -r ../requirements.txt
+      - run: pip install -r ../requirements.txt pytest pytest-timeout
 
       - name: Run tests
         shell: bash
