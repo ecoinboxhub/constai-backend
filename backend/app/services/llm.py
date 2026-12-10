@@ -175,6 +175,9 @@ async def ask_ai(prompt: str) -> str:
                 return result
         except Exception as e:
             err_msg = f"{name} failed: {str(e)}"
+            extra = getattr(e, "details", None)
+            if extra:
+                err_msg += f" :: {str(extra)[:300]}"
             logger.warning(f"AI Orchestrator: {err_msg}")
             errors.append(err_msg)
 
