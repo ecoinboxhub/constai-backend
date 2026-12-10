@@ -357,12 +357,49 @@ def _classify_risk(project: Project, delay_prob: float = 0.0) -> str:
     return "low"
 
 
+def _has_sufficient_project_data(project) -> bool:
+    """A prediction needs at least one real informative signal; sparse registration shouldn't emit misleading risk."""
+    numeric_signals = [
+        project.budget_allocated, project.budget_spent, project.workforce_count,
+        project.equipment_count, project.material_cost, project.completion_percentage,
+        project.weather_delay_days, project.safety_incidents, project.inspection_score,
+        project.task_completion_rate, project.daily_progress_rate,
+    ]
+    return any((v or 0) != 0 for v in numeric_signals)
+
+
 async def get_project_predictions(project_id: int, company_id: int) -> PredictionResponse:
     logger.info(f"Fetching AI intelligence for project {project_id}, company {company_id}")
     with get_session() as session:
         project = session.query(Project).filter(Project.id == project_id, Project.company_id == company_id).first()
         if not project:
             raise HTTPException(status_code=404, detail="Project not found")
+
+        estimated_date = project.actual_end_date or project.expected_end_date
+
+        if not _has_sufficient_project_data(project):
+            weather_context = None
+            try:
+                weather_context = get_live_weather(project.location or "Lagos")
+            except Exception:
+                weather_context = None
+            return PredictionResponse(
+                project_id=project.id,
+                delay_probability=0.0,
+                budget_overrun_probability=0.0,
+                risk_classification="insufficient_data",
+                delay_model_version="insufficient_data",
+                budget_model_version="insufficient_data",
+                risk_model_version="insufficient_data",
+                estimated_completion_date=estimated_date,
+                completion_forecast=_safe_float(project.completion_percentage),
+                cost_trend=0.0,
+                weather_context=(
+                    WeatherResponse(city=project.location or "Lagos", **weather_context)
+                    if weather_context and "error" not in weather_context else None
+                ),
+                data_quality="insufficient",
+            )
 
         weather_context = get_live_weather(project.location or "Lagos")
         if "error" in weather_context:

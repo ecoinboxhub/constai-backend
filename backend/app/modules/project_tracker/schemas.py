@@ -96,6 +96,7 @@ class PredictionResponse(BaseModel):
     completion_forecast: float
     cost_trend: float
     weather_context: Optional[WeatherResponse] = None
+    data_quality: str = "ok"
 
 class DelayPredictionRequest(BaseModel):
     rainfall_mm: float = Field(ge=0)
