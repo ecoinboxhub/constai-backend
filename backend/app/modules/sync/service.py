@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Dict
 from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
@@ -7,6 +7,28 @@ from app.db.models.core import Project, Workforce, AuditLog, SafetyFinding
 from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
+
+DATE_FIELDS = ("start_date", "expected_end_date", "actual_end_date")
+
+
+def _coerce_date(value: Any, field: str) -> date | None:
+    """Coerce mobile/offline ISO date (or datetime) strings into a python date for SQL DATE columns."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    s = str(value).strip()
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).date()
+    except ValueError:
+        try:
+            return date.fromisoformat(s[:10])
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid date for '{field}': {value!r}")
 
 def reconcile_client_item(
     db: Session,
@@ -60,6 +82,9 @@ def reconcile_client_item(
                     k: v for k, v in payload.items() 
                     if k in Project.__table__.columns.keys() and k not in ("id", "created_at", "updated_at")
                 }
+                for _df in DATE_FIELDS:
+                    if _df in clean_data:
+                        clean_data[_df] = _coerce_date(clean_data[_df], _df)
                 
                 if existing_project:
                     for key, val in clean_data.items():
