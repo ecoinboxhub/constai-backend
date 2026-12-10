@@ -145,6 +145,7 @@ async def ai_service_exception_handler(request: Request, exc: AIServiceError):
         content={
             "detail": str(exc),
             "error_type": "AI_SERVICE_UNAVAILABLE",
+            "details": getattr(exc, "details", None),
         }
     )
 
